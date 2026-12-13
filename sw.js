@@ -7,9 +7,15 @@ const CACHE = 'appel-jsp-v1';
 const CDN = ['cdnjs.cloudflare.com', 'cdn.jsdelivr.net', 'fonts.googleapis.com', 'fonts.gstatic.com'];
 const BASE = new URL('./', self.location).pathname; // « /jsp-cruzy/ »
 
+// Gardés dès l'installation, pour que l'appli s'ouvre et se connecte au cloud même sans réseau à la première séance
+const LIBS = ['https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.117.0/dist/umd/supabase.js', 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js'];
+
 self.addEventListener('install', e => {
   self.skipWaiting();
-  e.waitUntil(caches.open(CACHE).then(c => c.add(BASE + 'index.html')).catch(() => {}));
+  e.waitUntil(caches.open(CACHE).then(c => Promise.all([
+    c.add(BASE + 'index.html').catch(() => {}),
+    ...LIBS.map(u => c.match(u).then(deja => deja || fetch(u).then(r => { if (r.ok) return c.put(u, r); })).catch(() => {}))
+  ])));
 });
 
 self.addEventListener('activate', e => {
