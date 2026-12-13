@@ -615,7 +615,7 @@ async function chargerDonneesCarnet(){
     PLANNING=(d.planning||[]).map(function(e){return {date:dateNorm(e.date),titre:e.titre,lieu:e.lieu,type:e.type}});
     lsSet('appel_planning',PLANNING);
     DEMANDES=(d.demandesAbsence||[]).filter(function(x){return x&&x.date}).map(function(x){
-      return {id:x.id,jspId:x.jspId,prenom:x.prenom,nom:x.nom,date:dateNorm(x.date),statut:x.statut,motif:x.motif,commentaire:x.commentaire}});
+      return {id:x.id,jspId:x.jspId,prenom:x.prenom,nom:x.nom,date:dateNorm(x.date),statut:x.statut,motif:x.motif,commentaire:x.commentaire,certificatRequis:!!x.certificatRequis,certificat:!!x.certificat}});
     lsSet('appel_demandes',DEMANDES);
     CARNET={jsps:d.jsps||[],corr:d.correspondancesAppel||{}};
     if(!appel){appliquerCarnetAuto(CARNET.jsps,CARNET.corr);preRemplirSeance()}
@@ -667,6 +667,12 @@ function nbDifferencesCarnet(){
   return df.nonLies.filter(function(j){return j.cid==null}).length;
 }
 
+// « Maladie / blessure » : certificat médical obligatoire (règle du Carnet). Sans lui, l'absence n'est pas excusée.
+function certifManquant(d){return !!(d&&d.certificatRequis&&!d.certificat)}
+function texteCertif(d){
+  if(!d||!d.certificatRequis)return '';
+  return d.certificat?' — 📎 certificat reçu':' — ⚠️ sans certificat médical : non excusée';
+}
 // Absences annoncées par les familles (demandes du Carnet), à venir
 function nomDemande(d){
   var j=d.jspId!=null&&jsps.find(function(x){return x.cid!=null&&String(x.cid)===String(d.jspId)});
@@ -681,11 +687,11 @@ function renderDemandes(){
   el.innerHTML='<div class="card"><div class="card-title">📩 Absences annoncées par les familles</div>'
     +l.map(function(d){
       return '<div style="display:flex;gap:8px;align-items:center;padding:5px 0;border-bottom:1px solid #eef0f6;font-size:13px;flex-wrap:wrap">'
-        +'<b style="min-width:52px">'+fds(d.date)+'</b><span style="flex:1;min-width:120px">'+escHtml(nomDemande(d))+'<span style="color:#666"> — '+escHtml(d.motif||'')+(d.commentaire?' « '+escHtml(d.commentaire)+' »':'')+'</span></span>'
+        +'<b style="min-width:52px">'+fds(d.date)+'</b><span style="flex:1;min-width:120px">'+escHtml(nomDemande(d))+'<span style="color:#666"> — '+escHtml(d.motif||'')+(d.commentaire?' « '+escHtml(d.commentaire)+' »':'')+escHtml(texteCertif(d))+'</span></span>'
         +(d.statut==='validee'?'<span class="badge" style="background:#d4edda;color:#155724">✓ approuvée</span>':'<span class="badge" style="background:#fff3cd;color:#856404">⏳ à valider dans le Carnet</span>')
         +'</div>';
     }).join('')
-    +'<p style="font-size:11px;color:#666;margin-top:6px">Au démarrage de l\'appel, ces JSP sont pré-cochés « E ».</p></div>';
+    +'<p style="font-size:11px;color:#666;margin-top:6px">Au démarrage de l\'appel, ces JSP sont pré-cochés « E » (« A » si le certificat médical manque).</p></div>';
 }
 function majAlerteCarnet(){
   var n=nbDifferencesCarnet(),bar=document.getElementById('carnet-bar'),past=document.getElementById('pastille-jsp');
@@ -1017,7 +1023,7 @@ async function chargerAnnonces(ap){
       if(!j)return;
       ap.annonces[j.id]=d;
       n++;
-      if(!ap.touche[j.id]&&ap.st[j.id]==='P')ap.st[j.id]='E';
+      if(!ap.touche[j.id]&&ap.st[j.id]==='P')ap.st[j.id]=certifManquant(d)?'A':'E';
     });
     if(n){
       if(meta)meta.textContent+=' — 📩 '+n+' absence'+(n>1?'s':'')+' annoncée'+(n>1?'s':'')+' par les familles (appuie sur P si l\'enfant est là)';
@@ -1040,7 +1046,7 @@ function renderAppelTbl(){
     list.forEach(function(j){
       var ann=appel.annonces&&appel.annonces[j.id];
       var ds=absencesDeSuite(j.id,appel.editId);
-      html+='<tr><td><div style="display:flex;align-items:center;gap:6px">'+avatar(j,30)+'<span>'+escHtml(j.p+' '+j.n)+'</span></div>'+(ds>=2?'<div class="alerte">⚠️ absent sans excuse aux '+ds+' dernières séances</div>':'')+(ann?'<div class="annonce">📩 Absence annoncée : '+escHtml(ann.motif||'')+(ann.commentaire?' — « '+escHtml(ann.commentaire)+' »':'')+'</div>':'')+'</td>';
+      html+='<tr><td><div style="display:flex;align-items:center;gap:6px">'+avatar(j,30)+'<span>'+escHtml(j.p+' '+j.n)+'</span></div>'+(ds>=2?'<div class="alerte">⚠️ absent sans excuse aux '+ds+' dernières séances</div>':'')+(ann?'<div class="annonce">📩 Absence annoncée : '+escHtml(ann.motif||'')+(ann.commentaire?' — « '+escHtml(ann.commentaire)+' »':'')+escHtml(texteCertif(ann))+'</div>':'')+'</td>';
       html+='<td><span class="badge '+BC[j.v]+'">'+j.v+'</span></td>';
       html+='<td><div style="display:flex;gap:4px;flex-wrap:wrap">';
       STATUTS.forEach(function(s){
@@ -1189,8 +1195,10 @@ async function syncAbsencesVersCarnetJSP(seq,annonces,silencieux){
         }else if(suppA.indexOf(cle)>=0){
           resultat.nbIgnores++; // supprimée à la main dans le Carnet : on ne la recrée pas
         }else{
+          var sansCertif=!!(demande&&!excuse&&certifManquant(demande));
           DB.absences.push({id:maxId(DB.absences)+1,jspId:jCJ.id,saison:saison,date:seq.date,statut:MAP_STATUT[statut],
-            motif:seq.theme?'Séance : '+seq.theme:'Séance JSP',remarque:'Appel'+(seq.heure?' à '+seq.heure:'')+' : '+TXT_STATUT[statut],
+            motif:sansCertif?(demande.motif||'Maladie / blessure'):(seq.theme?'Séance : '+seq.theme:'Séance JSP'),
+            remarque:'Appel'+(seq.heure?' à '+seq.heure:'')+' : '+TXT_STATUT[statut]+(sansCertif?' · signalée par la famille, certificat médical manquant':''),
             excusee:excuse,excuse:excuse,source:'appel'});
           resultat.nbAjoutes++;modifie=true;
           if(statut!=='E')resultat.jspNotifies.push({jsp:jCJ,statut:statut});
