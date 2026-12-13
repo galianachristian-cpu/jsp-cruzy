@@ -557,6 +557,12 @@ function init(){
     themeAuto=false;
   });
   window.addEventListener('online',function(){if(IDENT)chargerSeances()});
+  // L'événement « online » n'est pas fiable sur tablette : tant que des appels attendent, on réessaie chaque minute
+  // (jamais pendant un appel en cours ; l'envoi peut être rejoué sans doublon)
+  setInterval(function(){
+    if(!IDENT||appel||saveEnCours||navigator.onLine===false)return;
+    if(liste('appel_en_attente').length||liste('appel_supprimees').length||carnetAttente().length)chargerSeances();
+  },60000);
   // Changement fait dans le Carnet : repris dès qu'on revient sur l'appli d'appel
   document.addEventListener('visibilitychange',function(){if(document.visibilityState==='visible'&&IDENT&&!appel)chargerDonneesCarnet()});
   renderDemandes();
